@@ -25,3 +25,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+    # Test case
+    calculator = Calculator()
+    expression = "3 + 7 * 2"
+    result = calculator.evaluate(expression)
+    print(f"{expression} = {result}")

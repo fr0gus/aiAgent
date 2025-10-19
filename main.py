@@ -43,51 +43,78 @@ def main():
         ]
     )
 
-    system_prompt = """
+    system_prompt = """c
         You are a helpful AI coding agent.
 
         When a user asks a question or makes a request, make a function call plan. You can perform the following operations:
 
-        - List files and directories- List files and directories
+        - List files and directories
         - Read file contents
         - Execute Python files with optional arguments
         - Write or overwrite files
+        - Assume the user refers to a 
 
         All paths you provide should be relative to the working directory. You do not need to specify the working directory in your function calls as it is automatically injected for security reasons.
+        You can assume the user refers to files or folders inside the working directory if not specified otherwise. Make sure to search the current working directory for any specified files or directories before asking for the path.
     """
     messages = [
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
     ]
 
-    generate_content(client, messages, is_verbose,
-                     system_prompt, available_functions)
+    MAX_PROMPTS = 20
+    i = 0
+
+    while i < MAX_PROMPTS:
+        try:
+            result = generate_content(client, messages, is_verbose,
+                                      system_prompt, available_functions)
+            print(result)
+            if result != None:
+                break 
+
+            i+=1
+                
+        except Exception as err:
+            print(f"Error:{err}")
+    
+            
+    
 
 
 def generate_content(client, messages, is_verbose, system_prompt, functions):
     response = client.models.generate_content(model="gemini-2.0-flash-001", contents=messages,
                                               config=types.GenerateContentConfig(tools=[functions], system_instruction=system_prompt))
-    if response.function_calls:
-        for function_call_part in response.function_calls:
-            function_result = call_function(function_call_part, is_verbose)
 
-            if not function_result.parts[0].function_response.response:
-                raise Exception('Error: Fatal Error no response')
-
-            if is_verbose:
-                print(f"-> {function_result.parts[0].function_response.response}")
-    else:
-        print(response.text)
+    for candidate in response.candidates:
+        messages.append(candidate.content)
 
     if is_verbose:
         print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
         print(
             f"Response tokens: {response.usage_metadata.candidates_token_count}")
 
+    if not response.function_calls:
+        return response.text
+
+    function_responses = []
+    for function_call_part in response.function_calls:
+        function_result = call_function(function_call_part, is_verbose)
+
+        if not function_result.parts[0] or \
+                not function_result.parts[0].function_response.response:
+            raise Exception('Error: Fatal Error no response')
+
+        if is_verbose:
+            print(f"-> {function_result.parts[0].function_response.response}")
+
+        function_responses.append(function_result.parts[0])
+        messages.append(function_result)
+
 
 def call_function(function_call_part, verbose=False):
     function_name = function_call_part.name
     args = function_call_part.args
-    
+
     if verbose:
         print(f"Calling function: {function_name}({args})")
     else:
@@ -111,7 +138,8 @@ def call_function(function_call_part, verbose=False):
             ],
         )
 
-    function_result = functions[function_call_part.name]('./calculator', **args)
+    function_result = functions[function_call_part.name](
+        './calculator', **args)
 
     return types.Content(
         role="tool",
